@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Leak Checker — Usman Akbar (24MDBCS675)</title>
+<style>
+  /* ============ DESIGN: dark navy + teal, professional ============ */
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: linear-gradient(160deg, #04101f 0%, #07182e 55%, #062a33 100%);
+    color:#e6f2f5; min-height:100vh; padding:28px 16px 40px;
+  }
+  .wrap { max-width:1060px; margin:0 auto; }
+  header { text-align:center; margin-bottom:22px; }
+  .badge {
+    display:inline-block; background:rgba(20,184,166,.15); color:#2dd4bf;
+    border:1px solid rgba(45,212,191,.45); border-radius:999px;
+    padding:5px 14px; font-size:13px; letter-spacing:.4px; margin-bottom:12px;
+  }
+  h1 { font-size:42px; letter-spacing:.5px; }
+  h1 span { color:#2dd4bf; }
+  .subtitle { color:#9fc3cf; margin-top:8px; font-size:16px; }
+  .student { color:#cfe8ee; margin-top:6px; font-size:14px; }
+  .card {
+    background:rgba(10,32,54,.88); border:1px solid rgba(45,212,191,.25);
+    border-radius:16px; padding:24px; margin-bottom:20px;
+    box-shadow:0 14px 34px rgba(0,0,0,.35);
+  }
+  .card h2 { font-size:22px; margin-bottom:6px; }
+  .card h2 .num {
+    display:inline-flex; align-items:center; justify-content:center;
+    width:30px; height:30px; border-radius:50%; margin-right:9px;
+    background:#0d9488; color:#fff; font-size:15px; vertical-align:middle;
+  }
+  .hint { color:#9fc3cf; font-size:14px; margin-bottom:16px; line-height:1.55; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  input[type="password"], input[type="text"], input[type="email"] {
+    flex:1; min-width:240px; padding:14px 16px; font-size:17px;
+    border-radius:10px; border:1px solid #1e4a63; outline:none;
+    background:#04101f; color:#fff;
+  }
+  input:focus { border-color:#2dd4bf; box-shadow:0 0 0 3px rgba(45,212,191,.18); }
+  button {
+    padding:13px 20px; font-size:15px; font-weight:600; cursor:pointer;
+    border:none; border-radius:10px; transition:transform .08s, opacity .15s;
+  }
+  button:hover { opacity:.9; } button:active { transform:scale(.98); }
+  button:disabled { opacity:.55; cursor:wait; }
+  .btn-main { background:linear-gradient(90deg,#0d9488,#0891b2); color:#fff; }
+  .btn-ghost { background:transparent; color:#2dd4bf; border:1px solid rgba(45,212,191,.55); }
+  .btn-sample { background:#12314d; color:#cfe8ee; border:1px solid #1e4a63; font-weight:500; }
+  .samples { margin-top:12px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .samples span { color:#9fc3cf; font-size:13px; }
+
+  /* Strength meter */
+  .meter-box { margin-top:20px; }
+  .meter-top { display:flex; justify-content:space-between; font-size:14px; color:#cfe8ee; margin-bottom:7px; }
+  .meter { height:13px; background:#04101f; border:1px solid #1e4a63; border-radius:999px; overflow:hidden; }
+  .meter-fill { height:100%; width:0%; border-radius:999px; transition:width .35s, background .35s; background:#ef4444; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-top:16px; }
+  .stat { background:#04101f; border:1px solid #173d55; border-radius:12px; padding:13px 15px; }
+  .stat .label { color:#8fb6c4; font-size:12px; text-transform:uppercase; letter-spacing:.6px; }
+  .stat .value { font-size:21px; font-weight:700; margin-top:4px; color:#fff; }
+  .stat .sub { color:#8fb6c4; font-size:12px; margin-top:2px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  .chip { padding:5px 12px; border-radius:999px; font-size:13px; border:1px solid #1e4a63; color:#7d9dab; }
+  .chip.on { background:rgba(20,184,166,.18); color:#2dd4bf; border-color:rgba(45,212,191,.6); }
+  ul.tips { margin:14px 0 0 19px; color:#fcd9a8; font-size:14px; line-height:1.7; }
+  ul.tips.good { color:#86efac; }
+
+  /* Step-by-step flow */
+  .flow { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; margin-top:6px; }
+  .step {
+    background:#04101f; border:1px solid #173d55; border-radius:12px; padding:15px;
+    opacity:.45; transition:opacity .3s, border-color .3s;
+  }
+  .step.active { opacity:1; border-color:rgba(45,212,191,.7); }
+  .step .snum {
+    width:26px; height:26px; border-radius:50%; background:#12314d; color:#2dd4bf;
+    display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; margin-bottom:9px;
+  }
+  .step.active .snum { background:#0d9488; color:#fff; }
+  .step h3 { font-size:14px; margin-bottom:6px; }
+  .step p { color:#9fc3cf; font-size:12.5px; line-height:1.55; overflow-wrap:break-word; }
+  .step .mono { font-family:Consolas, monospace; color:#fff; font-size:12px; word-break:break-all; }
+  .prefix-hl { background:#0d9488; color:#fff; padding:1px 4px; border-radius:4px; font-weight:700; }
+
+  /* Result boxes */
+  .result { display:none; margin-top:18px; border-radius:13px; padding:19px 21px; line-height:1.6; }
+  .result.show { display:block; }
+  .result.danger { background:rgba(185,28,28,.16); border:1px solid rgba(248,113,113,.65); }
+  .result.safe   { background:rgba(21,128,61,.16); border:1px solid rgba(74,222,128,.6); }
+  .result.warn   { background:rgba(180,120,10,.16); border:1px solid rgba(251,191,36,.6); }
+  .result .big { font-size:23px; font-weight:800; margin-bottom:5px; }
+  .result p { color:#dbeef3; font-size:14.5px; }
+  .breach-list { display:flex; gap:7px; flex-wrap:wrap; margin-top:12px; }
+  .breach-list span {
+    background:rgba(248,113,113,.14); border:1px solid rgba(248,113,113,.45);
+    color:#fecaca; padding:4px 11px; border-radius:999px; font-size:12.5px;
+  }
+  .explain { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:760px){ .explain{grid-template-columns:1fr;} h1{font-size:32px;} }
+  .explain .box { background:#04101f; border:1px solid #173d55; border-radius:12px; padding:17px; }
+  .explain h3 { color:#2dd4bf; font-size:15px; margin-bottom:8px; }
+  .explain p { color:#c4dde6; font-size:14px; line-height:1.7; }
+  .privacy {
+    border:1px dashed rgba(251,191,36,.55); background:rgba(180,120,10,.10);
+    border-radius:12px; padding:15px 18px; color:#fde68a; font-size:14px; line-height:1.65;
+  }
+  footer { text-align:center; color:#7d9dab; font-size:13px; margin-top:8px; line-height:1.7; }
+  code { font-family:Consolas, monospace; color:#2dd4bf; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="badge">INFORMATION SECURITY &bull; SEMESTER PROJECT</div>
+    <h1>Data Leak <span>Checker</span></h1>
+    <p class="subtitle">Check if your password or email has appeared in a known data breach —<br>
+    without ever sending your full password anywhere.</p>
+    <p class="student"><b>Usman Akbar</b> &nbsp;|&nbsp; Roll No: 24MDBCS675 &nbsp;|&nbsp; UET Mardan</p>
+  </header>
+
+  <!-- ================= 1. PASSWORD CHECK ================= -->
+  <section class="card">
+    <h2><span class="num">1</span>Password Leak Check</h2>
+    <p class="hint">Type a password and press <b>Check Password</b>. Your browser converts it into a
+      SHA-1 hash and sends <b>only the first 5 characters</b> of that hash to the
+      Have I Been Pwned database. The full password never leaves this device.</p>
+
+    <div class="row">
+      <input type="password" id="password" placeholder="Type a password to check..." autocomplete="off">
+      <button class="btn-ghost" id="toggleBtn" type="button">Show</button>
+      <button class="btn-main" id="checkBtn" type="button">Check Password</button>
+      <button class="btn-ghost" id="clearBtn" type="button">Clear</button>
+    </div>
+    <div class="samples">
+      <span>Demo samples (safe to show in class):</span>
+      <button class="btn-sample" id="leakedSample" type="button">Leaked sample: password123</button>
+      <button class="btn-sample" id="strongSample" type="button">Generate strong random password</button>
+    </div>
+
+    <!-- Live strength analysis (works fully offline) -->
+    <div class="meter-box">
+      <div class="meter-top"><span>Password strength (calculated on this device)</span>
+        <span id="scoreText">Score: 0 / 100</span></div>
+      <div class="meter"><div class="meter-fill" id="meterFill"></div></div>
+      <div class="stats">
+        <div class="stat"><div class="label">Length</div><div class="value" id="stLength">0</div><div class="sub">characters</div></div>
+        <div class="stat"><div class="label">Entropy</div><div class="value" id="stEntropy">0 bits</div><div class="sub">randomness estimate</div></div>
+        <div class="stat"><div class="label">Character pool</div><div class="value" id="stPool">0</div><div class="sub">possible characters</div></div>
+        <div class="stat"><div class="label">Crack time</div><div class="value" id="stCrack">—</div><div class="sub">at 10 billion guesses/sec</div></div>
+      </div>
+      <div class="chips">
+        <span class="chip" id="chipLower">a–z lowercase</span>
+        <span class="chip" id="chipUpper">A–Z uppercase</span>
+        <span class="chip" id="chipDigit">0–9 digits</span>
+        <span class="chip" id="chipSymbol">!@# symbols</span>
+        <span class="chip" id="chipLong">12+ characters</span>
+      </div>
+      <ul class="tips" id="tips"></ul>
+    </div>
+
+    <div class="result" id="pwResult"></div>
+  </section>
+
+  <!-- ================= 2. HOW IT WORKS ================= -->
+  <section class="card">
+    <h2><span class="num">2</span>How the Check Works — Step by Step</h2>
+    <p class="hint">This is the main security idea of the project: <b>k-anonymity</b>.
+      Press “Check Password” above and watch each step fill in with real values.</p>
+    <div class="flow">
+      <div class="step" id="step1"><div class="snum">1</div><h3>Your password</h3>
+        <p id="step1Text">Stays on this device. It is never sent, saved or logged.</p></div>
+      <div class="step" id="step2"><div class="snum">2</div><h3>SHA-1 hash (in browser)</h3>
+        <p id="step2Text">The browser hashes the password using <span class="mono">crypto.subtle</span>.</p></div>
+      <div class="step" id="step3"><div class="snum">3</div><h3>Only 5 characters sent</h3>
+        <p id="step3Text">Only the first 5 characters (the prefix) go to the server.</p></div>
+      <div class="step" id="step4"><div class="snum">4</div><h3>Matches returned</h3>
+        <p id="step4Text">The server returns hundreds of hash endings that share that prefix.</p></div>
+      <div class="step" id="step5"><div class="snum">5</div><h3>Checked locally</h3>
+        <p id="step5Text">Your browser compares the endings itself and shows the result.</p></div>
+    </div>
+
+    <div class="explain" style="margin-top:18px;">
+      <div class="box">
+        <h3>Why is this safe? (Simple English)</h3>
+        <p>Imagine asking a librarian: “Do you have any book whose title starts with <b>CBFDA</b>?”
+        The librarian gives you a whole list of matching titles, and you check your full title
+        yourself at home. The server only sees 5 characters, which match <b>thousands of
+        different passwords</b>, so it cannot know which password is yours. This trick is
+        called <b>k-anonymity</b>.</p>
+      </div>
+      <div class="box">
+        <h3>Ye safe kyun hai? (Roman Urdu)</h3>
+        <p>Aap ka asal password kabhi computer se bahar nahi jata. Browser pehle us ka SHA-1
+        hash banata hai, phir sirf pehle <b>5 characters</b> server ko bhejta hai. Ye 5 characters
+        hazaron passwords ke saath match karte hain, is liye server ko pata hi nahi chalta ke
+        aap ka password konsa hai. Baqi matching aap ka browser khud karta hai. Isi technique
+        ko <b>k-anonymity</b> kehte hain.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 3. EMAIL CHECK ================= -->
+  <section class="card">
+    <h2><span class="num">3</span>Email Breach Check</h2>
+    <p class="hint">Checks whether an email address appeared in known data breaches, using the free
+      <b>XposedOrNot</b> service (the Have I Been Pwned email API needs a paid key, so this project
+      uses the free one). <b>Note:</b> unlike the password check, your email address <b>is</b> sent to
+      that service when you press the button — that is the only way an email lookup can work.
+      For the class demo, use the sample button.</p>
+    <div class="row">
+      <input type="email" id="email" placeholder="name@example.com" autocomplete="off">
+      <button class="btn-main" id="emailBtn" type="button">Check Email</button>
+    </div>
+    <div class="samples">
+      <span>Demo sample:</span>
+      <button class="btn-sample" id="emailSample" type="button">test@example.com</button>
+    </div>
+    <div class="result" id="emailResult"></div>
+  </section>
+
+  <div class="privacy">
+    <b>Privacy note:</b> This is a student project. The password check sends only 5 characters of a
+    hash — never your password — and nothing is stored in the browser. Still, do not type your real
+    important passwords on a shared/projector screen in class; use the demo sample buttons instead.
+    If a password is found leaked, change it everywhere you used it and turn on two-factor authentication (2FA).
+  </div>
+
+  <footer>
+    Data sources: Have I Been Pwned — Pwned Passwords range API (<code>api.pwnedpasswords.com</code>) &bull;
+    XposedOrNot email API (<code>api.xposedornot.com</code>)<br>
+    Built by Usman Akbar (24MDBCS675), UET Mardan — Information Security Semester Project.
+  </footer>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+   DATA LEAK CHECKER — Usman Akbar (24MDBCS675)
+   Simple, single-file code. No password is ever stored or logged.
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const pwInput = $("password");
+
+/* ---------- Small list of very common passwords (for warnings) ---------- */
+const COMMON = ["password","password123","123456","12345678","123456789","qwerty","abc123",
+  "letmein","admin","welcome","monkey","dragon","football","iloveyou","sunshine","princess",
+  "superman","trustno1","starwars","whatever","freedom","hello123","pakistan","mardan",
+  "usman","12345","123123","111111","000000","password1","qwerty123"];
+
+/* =====================================================================
+   PART A — PASSWORD STRENGTH (runs locally, works offline)
+   Entropy = length x log2(pool size). Then we subtract penalties for
+   common passwords, sequences (abc / 123 / qwerty) and repeats (aaa).
+   ===================================================================== */
+function analyseStrength(pw) {
+  const hasLower  = /[a-z]/.test(pw);
+  const hasUpper  = /[A-Z]/.test(pw);
+  const hasDigit  = /[0-9]/.test(pw);
+  const hasSymbol = /[^A-Za-z0-9]/.test(pw);
+
+  let pool = 0;
+  if (hasLower)  pool += 26;
+  if (hasUpper)  pool += 26;
+  if (hasDigit)  pool += 10;
+  if (hasSymbol) pool += 33;
+
+  let entropy = pool ? pw.length * Math.log2(pool) : 0;
+  const warnings = [];
+  const lower = pw.toLowerCase();
+
+  // Penalty 1: common password
+  if (COMMON.includes(lower) || COMMON.some(c => c.length >= 6 && lower.includes(c))) {
+    entropy -= 30;
+    warnings.push("This is (or contains) a very common password that attackers try first.");
+  }
+  // Penalty 2: sequences like abc, 123, qwerty
+  if (/(abc|bcd|cde|def|123|234|345|456|567|678|789|qwerty|asdf|zxcv)/.test(lower)) {
+    entropy -= 12;
+    warnings.push("It contains an easy sequence (like abc, 123 or qwerty). Avoid sequences.");
+  }
+  // Penalty 3: repeated characters like aaa or 111
+  if (/(.)\1\1/.test(pw)) {
+    entropy -= 10;
+    warnings.push("It repeats the same character 3+ times. Avoid repeats like aaa or 111.");
+  }
+  if (pw.length > 1 && /^(.)\1+$/.test(pw)) entropy = Math.min(entropy, 8); // e.g. aaaaaaaaaaaa
+  // Penalty 4: only digits or only letters
+  if (pw.length && /^[0-9]+$/.test(pw)) { entropy -= 12; warnings.push("Only digits — very easy to guess. Add letters and symbols."); }
+  if (pw.length && /^[a-z]+$/.test(pw)) { entropy -= 8;  warnings.push("Only lowercase letters. Add uppercase, digits and symbols."); }
+  // Penalty 5: looks like a year
+  if (/(19|20)\d\d/.test(pw)) { entropy -= 6; warnings.push("It contains a year — attackers guess years early."); }
+
+  entropy = Math.max(0, Math.round(entropy));
+
+  // Score 0-100 from entropy (100 bits = full marks)
+  const score = Math.min(100, Math.round(entropy));
+  let label = "Very weak", colour = "#ef4444";
+  if (score >= 80)      { label = "Very strong"; colour = "#22c55e"; }
+  else if (score >= 60) { label = "Strong";      colour = "#84cc16"; }
+  else if (score >= 40) { label = "Medium";      colour = "#eab308"; }
+  else if (score >= 25) { label = "Weak";        colour = "#f97316"; }
+
+  // Crack time: on average attacker tries half of all combinations.
+  // Assumption shown on page: 10 billion guesses per second (fast offline attack).
+  const seconds = entropy ? Math.pow(2, entropy - 1) / 1e10 : 0;
+
+  const suggestions = [];
+  if (pw.length < 12) suggestions.push("Make it at least 12 characters — length helps the most.");
+  if (!hasUpper)  suggestions.push("Add uppercase letters (A–Z).");
+  if (!hasDigit)  suggestions.push("Add numbers (0–9).");
+  if (!hasSymbol) suggestions.push("Add symbols like ! @ # $ %.");
+  if (!warnings.length && pw.length >= 12 && hasLower && hasUpper && hasDigit && hasSymbol)
+    suggestions.push("Good structure. Use a different password for every account.");
+
+  return { hasLower, hasUpper, hasDigit, hasSymbol, pool, entropy, score, label, colour,
+           seconds, warnings, suggestions };
+}
+
+function formatTime(sec) {
+  if (!sec || sec < 1) return "instantly";
+  const units = [[60,"seconds"],[60,"minutes"],[24,"hours"],[365,"days"],[100,"years"],
+                 [1000,"centuries"],[1000,"thousand years"],[1000,"million years"],[1000,"billion years"]];
+  let v = sec, name = "seconds";
+  for (const [size, unit] of units) { if (v < size) { name = unit; break; } v /= size; name = unit; }
+  if (v >= 1000) return "billions of years+";
+  return (v < 10 ? v.toFixed(1) : Math.round(v).toLocaleString()) + " " + name;
+}
+
+function updateStrength() {
+  const pw = pwInput.value;
+  const a = analyseStrength(pw);
+  $("meterFill").style.width = a.score + "%";
+  $("meterFill").style.background = a.colour;
+  $("scoreText").textContent = pw ? `Score: ${a.score} / 100 — ${a.label}` : "Score: 0 / 100";
+  $("stLength").textContent = pw.length;
+  $("stEntropy").textContent = a.entropy + " bits";
+  $("stPool").textContent = a.pool;
+  $("stCrack").textContent = pw ? formatTime(a.seconds) : "—";
+  $("chipLower").classList.toggle("on", a.hasLower);
+  $("chipUpper").classList.toggle("on", a.hasUpper);
+  $("chipDigit").classList.toggle("on", a.hasDigit);
+  $("chipSymbol").classList.toggle("on", a.hasSymbol);
+  $("chipLong").classList.toggle("on", pw.length >= 12);
+
+  const tips = $("tips");
+  tips.innerHTML = "";
+  tips.className = "tips" + (a.warnings.length ? "" : " good");
+  [...a.warnings, ...a.suggestions].forEach(t => {
+    const li = document.createElement("li"); li.textContent = t; tips.appendChild(li);
+  });
+  return a;
+}
+pwInput.addEventListener("input", updateStrength);
+
+/* =====================================================================
+   PART B — LEAK CHECK WITH k-ANONYMITY (Have I Been Pwned)
+   1) SHA-1 hash the password IN THE BROWSER (crypto.subtle)
+   2) Send ONLY the first 5 characters of the hash (the prefix)
+   3) Server returns ~500-2000 hash endings (suffixes) + leak counts
+   4) Compare our suffix locally. Full password/hash never leaves.
+   ===================================================================== */
+async function sha1Hex(text) {
+  const data = new TextEncoder().encode(text);
+  const hashBuffer = await crypto.subtle.digest("SHA-1", data);
+  return [...new Uint8Array(hashBuffer)]
+    .map(b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+function setStep(n, html) {
+  $("step" + n).classList.add("active");
+  if (html) $("step" + n + "Text").innerHTML = html;
+}
+function resetSteps() {
+  for (let i = 1; i <= 5; i++) $("step" + i).classList.remove("active");
+}
+function showResult(el, type, html) {
+  el.className = "result show " + type;
+  el.innerHTML = html;
+}
+
+async function checkPassword() {
+  const pw = pwInput.value;
+  const result = $("pwResult");
+  if (!pw) {
+    showResult(result, "warn", "<div class='big'>Please type a password first</div>" +
+      "<p>Or press one of the demo sample buttons above.</p>");
+    return;
+  }
+  const btn = $("checkBtn");
+  btn.disabled = true; btn.textContent = "Checking...";
+  resetSteps();
+
+  try {
+    // Step 1 + 2: hash locally
+    setStep(1, `Password received (${pw.length} characters). It stays on this device — never sent, saved or logged.`);
+    const hash = await sha1Hex(pw);
+    const prefix = hash.slice(0, 5);   // only this part is sent
+    const suffix = hash.slice(5);      // this part NEVER leaves the browser
+    setStep(2, `SHA-1 hash made in your browser:<br><span class="mono"><span class="prefix-hl">${prefix}</span>${suffix}</span>`);
+
+    // Step 3: send only the 5-character prefix
+    setStep(3, `Sent to server: <span class="mono"><span class="prefix-hl">${prefix}</span></span> only.<br>` +
+      `Request: <span class="mono">api.pwnedpasswords.com/range/${prefix}</span>`);
+
+    const response = await fetch("https://api.pwnedpasswords.com/range/" + prefix);
+    if (!response.ok) throw new Error("Server replied with status " + response.status);
+    const text = await response.text();
+
+    // Step 4: server returns many suffixes that share the prefix
+    const lines = text.trim().split("\n");
+    setStep(4, `Server returned <b>${lines.length.toLocaleString()}</b> hash endings that start with ` +
+      `<span class="mono">${prefix}</span>. It does not know which one is yours.`);
+
+    // Step 5: compare locally
+    let count = 0;
+    for (const line of lines) {
+      const [lineSuffix, lineCount] = line.trim().split(":");
+      if (lineSuffix === suffix) { count = parseInt(lineCount, 10); break; }
+    }
+    setStep(5, count > 0
+      ? "Your hash ending was found in the returned list — this password has leaked."
+      : "Your hash ending was NOT in the returned list — no leak found for this password.");
+
+    if (count > 0) {
+      showResult(result, "danger",
+        `<div class="big">⚠ Leaked! Found ${count.toLocaleString()} times</div>` +
+        `<p>This exact password has appeared <b>${count.toLocaleString()} times</b> in known data breaches. ` +
+        `Hackers already have it in their guessing lists — do not use it anywhere. ` +
+        `If you use it on any account, change it now and turn on 2FA.</p>`);
+    } else {
+      showResult(result, "safe",
+        `<div class="big">✓ Not found in known leaks</div>` +
+        `<p>This password was not found in the Have I Been Pwned breach database. ` +
+        `That is a good sign, but still keep it long, unique for every account, and use 2FA where possible.</p>`);
+    }
+  } catch (err) {
+    // Honest offline / API-failure handling — strength check above still works.
+    showResult(result, "warn",
+      `<div class="big">Could not reach the leak database</div>` +
+      `<p>The online check failed (${err.message}). You may be offline, or the service may be busy. ` +
+      `Your password was <b>not</b> sent anywhere. The strength analysis above still works offline — ` +
+      `please connect to the internet and press Check again for the leak result.</p>`);
+  } finally {
+    btn.disabled = false; btn.textContent = "Check Password";
+  }
+}
+$("checkBtn").addEventListener("click", checkPassword);
+pwInput.addEventListener("keydown", e => { if (e.key === "Enter") checkPassword(); });
+
+/* ---------- Show / hide, clear, samples ---------- */
+$("toggleBtn").addEventListener("click", () => {
+  const show = pwInput.type === "password";
+  pwInput.type = show ? "text" : "password";
+  $("toggleBtn").textContent = show ? "Hide" : "Show";
+});
+$("clearBtn").addEventListener("click", () => {
+  pwInput.value = ""; pwInput.type = "password"; $("toggleBtn").textContent = "Show";
+  $("pwResult").className = "result"; resetSteps(); updateStrength(); pwInput.focus();
+});
+$("leakedSample").addEventListener("click", () => {
+  pwInput.value = "password123"; pwInput.type = "text"; $("toggleBtn").textContent = "Hide";
+  updateStrength();
+});
+$("strongSample").addEventListener("click", () => {
+  // Generate a strong random password locally with crypto.getRandomValues
+  const sets = ["abcdefghijkmnpqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!@#$%^&*?"];
+  const all = sets.join("");
+  const rand = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+  let pw = sets.map(s => s[rand(s.length)]).join("");          // one of each type
+  while (pw.length < 20) pw += all[rand(all.length)];          // fill to 20 chars
+  pw = pw.split("").sort(() => rand(3) - 1).join("");          // shuffle
+  pwInput.value = pw; pwInput.type = "text"; $("toggleBtn").textContent = "Hide";
+  updateStrength();
+});
+
+/* =====================================================================
+   PART C — EMAIL BREACH CHECK (XposedOrNot, free, no API key)
+   Honest difference: the email address IS sent to the service,
+   because an email lookup cannot use the prefix trick.
+   ===================================================================== */
+async function checkEmail() {
+  const email = $("email").value.trim();
+  const result = $("emailResult");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    showResult(result, "warn", "<div class='big'>Please enter a valid email address</div>" +
+      "<p>Example: name@example.com — or press the demo sample button.</p>");
+    return;
+  }
+  const btn = $("emailBtn");
+  btn.disabled = true; btn.textContent = "Checking...";
+  try {
+    const response = await fetch("https://api.xposedornot.com/v1/check-email/" + encodeURIComponent(email));
+    if (!response.ok) throw new Error("Server replied with status " + response.status);
+    const data = await response.json();
+    const breaches = (data.breaches && data.breaches[0]) ? data.breaches[0] : [];
+
+    if (breaches.length > 0) {
+      const esc = s => String(s).replace(/[&<>"']/g, c =>
+        ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+      const shown = breaches.slice(0, 40).map(b => `<span>${esc(b)}</span>`).join("");
+      const more = breaches.length > 40 ? `<p style="margin-top:10px;">…and ${breaches.length - 40} more.</p>` : "";
+      showResult(result, "danger",
+        `<div class="big">⚠ Found in ${breaches.length} known breach${breaches.length > 1 ? "es" : ""}</div>` +
+        `<p>This email appeared in the breaches below. Change the password on those accounts, ` +
+        `never reuse the same password, and turn on 2FA.</p><div class="breach-list">${shown}</div>${more}`);
+    } else {
+      showResult(result, "safe",
+        `<div class="big">✓ Not found in known breaches</div>` +
+        `<p>This email was not found in the XposedOrNot breach database. ` +
+        `Stay alert for phishing emails and keep using strong, unique passwords with 2FA.</p>`);
+    }
+  } catch (err) {
+    showResult(result, "warn",
+      `<div class="big">Could not reach the email breach service</div>` +
+      `<p>The online check failed (${err.message}). You may be offline, or the service may be busy. ` +
+      `Please connect to the internet and try again. The password strength check above works offline.</p>`);
+  } finally {
+    btn.disabled = false; btn.textContent = "Check Email";
+  }
+}
+$("emailBtn").addEventListener("click", checkEmail);
+$("email").addEventListener("keydown", e => { if (e.key === "Enter") checkEmail(); });
+$("emailSample").addEventListener("click", () => { $("email").value = "test@example.com"; });
+
+updateStrength();
+</script>
+</body>
+</html>
